@@ -13,7 +13,7 @@ from pdf_engine import (
     split_pdf_all_to_zip,
     split_pdf_extract,
 )
-from ui_helpers import add_to_session_history, get_session_pdf_items
+from ui_helpers import add_to_session_history, get_session_pdf_items, responsive_columns
 
 
 @st.cache_data(ttl=600, max_entries=5, show_spinner=False)
@@ -357,7 +357,7 @@ def render_rotate_view(is_mobile: bool = False):
     base_name = os.path.splitext(filename)[0]
     st.info(f"Tệp hiện tại: **{filename}** — Tổng cộng **{total_pages} trang**.")
 
-    c1, c2 = st.columns(1 if is_mobile else 2)
+    c1, c2 = responsive_columns(2, is_mobile)
     with c1:
         angle = st.selectbox(
             "Góc xoay:",

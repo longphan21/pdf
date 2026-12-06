@@ -12,7 +12,7 @@ from pdf_engine import (
     protect_pdf,
     unlock_pdf,
 )
-from ui_helpers import pick_single_pdf, render_last_result, save_and_track
+from ui_helpers import pick_single_pdf, render_last_result, save_and_track, responsive_columns
 
 
 # ==============================================================================

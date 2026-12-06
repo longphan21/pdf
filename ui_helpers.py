@@ -209,3 +209,9 @@ def render_last_result(tool_key: str, extra_note: str = ""):
             use_container_width=True,
             key=f"dl_res_{tool_key}_{item['id']}",
         )
+
+def responsive_columns(n: int, is_mobile: bool = False):
+    """Xếp dọc n khối trên Mobile và chia n cột ngang trên Desktop."""
+    if is_mobile:
+        return [st.container() for _ in range(n)]
+    return st.columns(n)

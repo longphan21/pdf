@@ -12,7 +12,7 @@ from pdf_engine import (
     pdf_to_word,
     get_rotated_image_preview
 )
-from ui_helpers import pick_single_pdf, render_last_result, save_and_track
+from ui_helpers import pick_single_pdf, render_last_result, save_and_track, responsive_columns
 
 
 def _bytes_hash(data: bytes) -> str:
@@ -146,7 +146,7 @@ def render_img_to_pdf_view(is_mobile: bool = False):
                     st.rerun()
 
     st.markdown("**Cấu hình trang PDF:**")
-    c1, c2, c3 = st.columns(1 if is_mobile else 3)
+    c1, c2, c3 = responsive_columns(3, is_mobile)
     with c1:
         page_size = st.selectbox(
             "Khổ giấy:",
@@ -214,7 +214,7 @@ def render_pdf_to_img_view(is_mobile: bool = False):
     base_name = os.path.splitext(filename)[0]
     st.info(f"Tệp hiện tại: **{filename}** — Tổng cộng **{total_pages} trang**.")
 
-    c1, c2 = st.columns(1 if is_mobile else 2)
+    c1, c2 = responsive_columns(2, is_mobile)
     with c1:
         img_fmt = st.selectbox(
             "Định dạng ảnh:",
