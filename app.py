@@ -370,19 +370,8 @@ else:
         tool_info["desc"],
         is_mobile=IS_MOBILE,
     )
+
     TOOL_HANDLERS = {
-        "merge": render_merge_view,
-        "split": render_split_view,
-        "organize": render_organize_view,
-        "rotate": render_rotate_view,
-    }
-
-    if active in TOOL_HANDLERS:
-        TOOL_HANDLERS[active](is_mobile=IS_MOBILE)
-    else:
-        st.info("Module xử lý cho công cụ này sẽ được nạp ở Bước 3–4.")
-
-TOOL_HANDLERS = {
         "merge": render_merge_view,
         "split": render_split_view,
         "organize": render_organize_view,
@@ -397,4 +386,8 @@ TOOL_HANDLERS = {
         "unlock": render_unlock_view,
     }
 
-TOOL_HANDLERS[active](is_mobile=IS_MOBILE)
+    handler = TOOL_HANDLERS.get(active)
+    if handler:
+        handler(is_mobile=IS_MOBILE)
+    else:
+        st.warning("Không tìm thấy công cụ tương ứng.")
