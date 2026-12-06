@@ -266,19 +266,22 @@ if IS_MOBILE:
     mob_keys = ["home"] + [t["id"] for t in TOOLS]
     mob_labels = {"home": "🏠 Trang chủ (Tất cả công cụ)"}
     mob_labels.update({t["id"]: f"{t['icon']} {t['title']}" for t in TOOLS})
-    cur_mob_idx = mob_keys.index(st.session_state["active_tool"]) if st.session_state["active_tool"] in mob_keys else 0
-    picked_tool = st.selectbox(
+
+    if st.session_state["active_tool"] not in mob_keys:
+        st.session_state["active_tool"] = "home"
+    st.session_state["_w_mob_nav"] = st.session_state["active_tool"]
+
+    def _on_mob_nav_change():
+        st.session_state["active_tool"] = st.session_state["_w_mob_nav"]
+
+    st.selectbox(
         "Chọn công cụ:",
         options=mob_keys,
-        index=cur_mob_idx,
         format_func=lambda k: mob_labels[k],
         key="_w_mob_nav",
+        on_change=_on_mob_nav_change,
         label_visibility="collapsed",
     )
-    if picked_tool != st.session_state["active_tool"]:
-        st.session_state["active_tool"] = picked_tool
-        st.rerun()
-
 
 # ==============================================================================
 # TRANG CHỦ LƯỚI THẺ (PHƯƠNG ÁN A)
