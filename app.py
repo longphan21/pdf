@@ -395,4 +395,4 @@ TOOL_HANDLERS = {
         "unlock": render_unlock_view,
     }
 
-    TOOL_HANDLERS[active](is_mobile=IS_MOBILE)
+TOOL_HANDLERS[active](is_mobile=IS_MOBILE)
