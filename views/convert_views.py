@@ -10,6 +10,7 @@ from pdf_engine import (
     parse_page_ranges,
     pdf_to_images,
     pdf_to_word,
+    get_rotated_image_preview
 )
 from ui_helpers import pick_single_pdf, render_last_result, save_and_track
 
@@ -76,6 +77,9 @@ def render_compress_view(is_mobile: bool = False):
 
     render_last_result("compress", st.session_state.get("compress_last_note", ""))
 
+@st.cache_data(ttl=600, max_entries=40, show_spinner=False)
+def _cached_img_preview(uid: str, raw: bytes, angle: int) -> bytes:
+    return get_rotated_image_preview(raw, angle=angle)
 
 # ==============================================================================
 # 6. ẢNH SANG PDF (JPG/PNG -> PDF)
@@ -105,21 +109,31 @@ def render_img_to_pdf_view(is_mobile: bool = False):
             cur_order.append(uid)
     st.session_state[order_key] = cur_order
 
+    rot_map = st.session_state.setdefault("img2pdf_rotations", {})
+
     st.markdown(f"**Thứ tự ảnh trong PDF ({len(cur_order)} ảnh):**")
     for idx, uid in enumerate(cur_order):
         info = img_pool[uid]
+        cur_angle = rot_map.get(uid, 0) % 360
+        preview_bytes = _cached_img_preview(uid, info["bytes"], cur_angle)
+        angle_badge = f" &nbsp; `↻ {cur_angle}°`" if cur_angle else ""
+
         with st.container(border=True):
             if is_mobile:
-                st.image(info["bytes"], width=120)
-                st.markdown(f"**{idx + 1}. {info['name']}** (`{_fmt_size(info['size'])}`)")
-                c_up, c_dn = st.columns(2)
+                st.image(preview_bytes, width=120)
+                st.markdown(f"**{idx + 1}. {info['name']}** (`{_fmt_size(info['size'])}`){angle_badge}")
+                c_rot, c_up, c_dn = st.columns(3)
             else:
-                c_img, c_txt, c_up, c_dn = st.columns([1.2, 5, 1, 1], vertical_alignment="center")
+                c_img, c_txt, c_rot, c_up, c_dn = st.columns([1.2, 4.4, 1, 1, 1], vertical_alignment="center")
                 with c_img:
-                    st.image(info["bytes"], width=70)
+                    st.image(preview_bytes, width=70)
                 with c_txt:
-                    st.markdown(f"**{idx + 1}. {info['name']}** &nbsp; `{_fmt_size(info['size'])}`")
+                    st.markdown(f"**{idx + 1}. {info['name']}** &nbsp; `{_fmt_size(info['size'])}`{angle_badge}")
 
+            with c_rot:
+                if st.button("↻", key=f"i2p_rot_{uid}", help="Xoay ảnh phải 90°", use_container_width=True):
+                    rot_map[uid] = (cur_angle + 90) % 360
+                    st.rerun()
             with c_up:
                 if st.button("⬆️", key=f"i2p_up_{uid}", disabled=(idx == 0), use_container_width=True):
                     cur_order[idx - 1], cur_order[idx] = cur_order[idx], cur_order[idx - 1]
@@ -173,6 +187,7 @@ def render_img_to_pdf_view(is_mobile: bool = False):
                     page_size=page_size,
                     orientation=orientation,
                     margin_mm=margin_mm,
+                    rotations=[rot_map.get(uid, 0) for uid in cur_order],
                 )
             save_and_track("img_to_pdf", out_name or "images_to_pdf.pdf", out_bytes, "application/pdf", "Ảnh sang PDF")
             st.rerun()
@@ -180,7 +195,6 @@ def render_img_to_pdf_view(is_mobile: bool = False):
             st.error(f"Lỗi khi tạo PDF từ ảnh: {e}")
 
     render_last_result("img_to_pdf")
-
 
 # ==============================================================================
 # 7. PDF SANG ẢNH (PDF -> JPG/PNG)

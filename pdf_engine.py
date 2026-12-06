@@ -213,11 +213,34 @@ def compress_pdf(pdf_bytes: bytes, level: str = "medium") -> bytes:
     return out_bytes if len(out_bytes) < len(pdf_bytes) else pdf_bytes
 
 
+def _rotate_pil_cw(img: Image.Image, angle: int) -> Image.Image:
+    """Xoay ảnh thuận chiều kim đồng hồ (90, 180, 270 độ) không suy hao."""
+    deg = angle % 360
+    if deg == 90:
+        return img.transpose(Image.Transpose.ROTATE_270)
+    if deg == 180:
+        return img.transpose(Image.Transpose.ROTATE_180)
+    if deg == 270:
+        return img.transpose(Image.Transpose.ROTATE_90)
+    return img
+
+
+def get_rotated_image_preview(img_bytes: bytes, angle: int = 0, max_size: int = 240) -> bytes:
+    """Tạo ảnh thu nhỏ đã chuẩn hóa EXIF và xoay đúng góc để hiển thị trên UI."""
+    pil_img = _pil_to_rgb(Image.open(io.BytesIO(img_bytes)))
+    pil_img = _rotate_pil_cw(pil_img, angle)
+    pil_img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    pil_img.save(buf, format="JPEG", quality=82)
+    return buf.getvalue()
+
+
 def images_to_pdf(
     image_bytes_list: list[bytes],
     page_size: str = "a4",
     orientation: str = "auto",
     margin_mm: int = 10,
+    rotations: list[int] | None = None,
 ) -> bytes:
     """Ghép nhiều ảnh (JPG/PNG/WEBP) thành 1 tệp PDF với khổ giấy A4 hoặc vừa khít ảnh."""
     if not image_bytes_list:
@@ -227,8 +250,10 @@ def images_to_pdf(
     out_doc = fitz.open()
 
     try:
-        for raw in image_bytes_list:
+        for idx, raw in enumerate(image_bytes_list):
             pil_img = _pil_to_rgb(Image.open(io.BytesIO(raw)))
+            angle = rotations[idx] if (rotations and idx < len(rotations)) else 0
+            pil_img = _rotate_pil_cw(pil_img, angle)
             w_px, h_px = pil_img.size
 
             img_buf = io.BytesIO()
