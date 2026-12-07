@@ -138,6 +138,7 @@ def rotate_pdf(pdf_bytes: bytes, rotation_map: dict[int, int]) -> bytes:
     writer.write(out)
     return out.getvalue()
 
+
 def _pil_to_rgb(img: Image.Image) -> Image.Image:
     """Chuyển ảnh (kể cả PNG nền trong suốt) sang RGB nền trắng và chuẩn hóa hướng EXIF."""
     img = ImageOps.exif_transpose(img)
@@ -241,10 +242,23 @@ def images_to_pdf(
     orientation: str = "auto",
     margin_mm: int = 10,
     rotations: list[int] | None = None,
+    quality_preset: str = "balanced",
 ) -> bytes:
-    """Ghép nhiều ảnh (JPG/PNG/WEBP) thành 1 tệp PDF với khổ giấy A4 hoặc vừa khít ảnh."""
+    """
+    Ghép nhiều ảnh (JPG/PNG/WEBP) thành 1 tệp PDF kèm tùy chọn giảm độ phân giải:
+    - original: Giữ nguyên kích thước gốc, JPEG 92%
+    - balanced: Cạnh dài tối đa 1600px, JPEG 75% (Khuyên dùng, giảm ~75-85% dung lượng)
+    - light: Cạnh dài tối đa 1200px, JPEG 55% (Siêu nhẹ để gửi Zalo/Email)
+    """
     if not image_bytes_list:
         raise ValueError("Vui lòng chọn ít nhất 1 tệp ảnh.")
+
+    presets = {
+        "original": (None, 92),
+        "balanced": (1600, 75),
+        "light": (1200, 55),
+    }
+    max_dim, jpeg_quality = presets.get(quality_preset, presets["balanced"])
 
     margin_pt = margin_mm * 72.0 / 25.4
     out_doc = fitz.open()
@@ -254,10 +268,14 @@ def images_to_pdf(
             pil_img = _pil_to_rgb(Image.open(io.BytesIO(raw)))
             angle = rotations[idx] if (rotations and idx < len(rotations)) else 0
             pil_img = _rotate_pil_cw(pil_img, angle)
+
+            if max_dim is not None and max(pil_img.size) > max_dim:
+                pil_img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
             w_px, h_px = pil_img.size
 
             img_buf = io.BytesIO()
-            pil_img.save(img_buf, format="JPEG", quality=92, optimize=True)
+            pil_img.save(img_buf, format="JPEG", quality=jpeg_quality, optimize=True)
             clean_img_bytes = img_buf.getvalue()
 
             if page_size == "fit":
@@ -352,6 +370,7 @@ def pdf_to_word(pdf_bytes: bytes, start_page: int = 0, end_page: int | None = No
 
         with open(docx_path, "rb") as f:
             return f.read()
+
 
 def _load_unicode_font(bold: bool = False) -> fitz.Font:
     """Tìm font hệ thống hỗ trợ tiếng Việt (Linux/Streamlit Cloud & Windows), fallback về Helvetica."""

@@ -142,9 +142,25 @@ def render_session_history_sidebar():
         st.session_state["session_history"] = []
         st.rerun()
 
+
 # ==============================================================================
-# HELPER DÙNG CHUNG CHO CÁC WORKSPACE (TẢI TỆP & HIỂN THỊ KẾT QUẢ)
+# HELPER DÙNG CHUNG CHO CÁC WORKSPACE (TẢI TỆP, LÀM MỚI & HIỂN THỊ KẾT QUẢ)
 # ==============================================================================
+def get_tool_nonce(tool_key: str) -> int:
+    """Số phiên hiện tại của từng công cụ để reset sạch file_uploader khi bấm Làm mới."""
+    return int(st.session_state.get(f"nonce_{tool_key}", 0))
+
+
+def reset_tool_state(tool_key: str, extra_keys: list[str] | None = None):
+    """Dọn tệp đang chọn và hộp kết quả để làm lượt mới (vẫn giữ nguyên Lịch sử phiên)."""
+    st.session_state[f"nonce_{tool_key}"] = get_tool_nonce(tool_key) + 1
+    st.session_state.pop(f"last_result_id_{tool_key}", None)
+    st.session_state.pop(f"src_mode_{tool_key}", None)
+    if extra_keys:
+        for k in extra_keys:
+            st.session_state.pop(k, None)
+
+
 def pick_single_pdf(tool_key: str):
     """Chọn 1 tệp PDF từ máy tính hoặc tái sử dụng từ Lịch sử phiên (Mức 2)."""
     session_pdfs = get_session_pdf_items()
@@ -168,11 +184,12 @@ def pick_single_pdf(tool_key: str):
         )
         return picked["filename"], picked["bytes"]
 
+    nonce = get_tool_nonce(tool_key)
     uploaded = st.file_uploader(
         "Chọn tệp PDF cần xử lý",
         type=["pdf"],
         accept_multiple_files=False,
-        key=f"up_{tool_key}",
+        key=f"up_{tool_key}_{nonce}",
     )
     if uploaded is None:
         return None, None
@@ -185,8 +202,8 @@ def save_and_track(tool_key: str, filename: str, data_bytes: bytes, mime: str, t
     st.session_state[f"last_result_id_{tool_key}"] = newest_id
 
 
-def render_last_result(tool_key: str, extra_note: str = ""):
-    """Hiển thị hộp tải xuống cho kết quả vừa xử lý mà không nhân đôi bộ nhớ."""
+def render_last_result(tool_key: str, extra_note: str = "", extra_reset_keys: list[str] | None = None):
+    """Hiển thị hộp tải xuống kèm nút Làm mới để tiếp tục xử lý tệp khác."""
     last_id = st.session_state.get(f"last_result_id_{tool_key}")
     if not last_id:
         return
@@ -200,15 +217,27 @@ def render_last_result(tool_key: str, extra_note: str = ""):
         if extra_note:
             msg += f" — {extra_note}"
         st.success(msg)
-        st.download_button(
-            label=f"📥 Tải xuống {item['filename']}",
-            data=item["bytes"],
-            file_name=item["filename"],
-            mime=item["mime"],
-            type="primary",
-            use_container_width=True,
-            key=f"dl_res_{tool_key}_{item['id']}",
-        )
+        c_dl, c_reset = st.columns([2, 1])
+        with c_dl:
+            st.download_button(
+                label=f"📥 Tải xuống {item['filename']}",
+                data=item["bytes"],
+                file_name=item["filename"],
+                mime=item["mime"],
+                type="primary",
+                use_container_width=True,
+                key=f"dl_res_{tool_key}_{item['id']}",
+            )
+        with c_reset:
+            if st.button(
+                "🔄 Làm mới",
+                use_container_width=True,
+                help="Dọn tệp hiện tại để xử lý tệp khác (file cũ vẫn lưu trong Lịch sử phiên)",
+                key=f"btn_reset_{tool_key}_{item['id']}",
+            ):
+                reset_tool_state(tool_key, extra_reset_keys)
+                st.rerun()
+
 
 def responsive_columns(n: int, is_mobile: bool = False):
     """Xếp dọc n khối trên Mobile và chia n cột ngang trên Desktop."""

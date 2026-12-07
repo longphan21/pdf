@@ -13,7 +13,14 @@ from pdf_engine import (
     split_pdf_all_to_zip,
     split_pdf_extract,
 )
-from ui_helpers import add_to_session_history, get_session_pdf_items, responsive_columns
+from ui_helpers import (
+    get_session_pdf_items,
+    get_tool_nonce,
+    pick_single_pdf,
+    render_last_result,
+    responsive_columns,
+    save_and_track,
+)
 
 
 @st.cache_data(ttl=600, max_entries=5, show_spinner=False)
@@ -25,78 +32,16 @@ def _bytes_hash(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()[:10]
 
 
-def _pick_single_pdf(tool_key: str):
-    """Chọn 1 tệp PDF từ máy tính hoặc tái sử dụng từ Lịch sử phiên (Mức 2)."""
-    session_pdfs = get_session_pdf_items()
-    source_mode = "upload"
-
-    if session_pdfs:
-        source_mode = st.radio(
-            "Nguồn tệp PDF:",
-            options=["upload", "history"],
-            format_func=lambda x: "📤 Tải tệp từ máy" if x == "upload" else "🕒 Chọn từ Lịch sử phiên",
-            horizontal=True,
-            key=f"src_mode_{tool_key}",
-        )
-
-    if source_mode == "history" and session_pdfs:
-        picked = st.selectbox(
-            "Chọn tệp đã xử lý trong phiên này:",
-            options=session_pdfs,
-            format_func=lambda item: f"{item['filename']} ({item['size_kb']} KB • {item['created_at']})",
-            key=f"hist_pick_{tool_key}",
-        )
-        return picked["filename"], picked["bytes"]
-
-    uploaded = st.file_uploader(
-        "Chọn tệp PDF cần xử lý",
-        type=["pdf"],
-        accept_multiple_files=False,
-        key=f"up_{tool_key}",
-    )
-    if uploaded is None:
-        return None, None
-    return uploaded.name, uploaded.getvalue()
-
-
-def _render_last_result(tool_key: str):
-    """Hiển thị hộp tải xuống cho kết quả vừa xử lý mà không nhân đôi bộ nhớ."""
-    last_id = st.session_state.get(f"last_result_id_{tool_key}")
-    if not last_id:
-        return
-    history = st.session_state.get("session_history", [])
-    item = next((h for h in history if h["id"] == last_id), None)
-    if not item:
-        return
-
-    with st.container(border=True):
-        st.success(f"Hoàn tất: **{item['filename']}** ({item['size_kb']} KB)")
-        st.download_button(
-            label=f"📥 Tải xuống {item['filename']}",
-            data=item["bytes"],
-            file_name=item["filename"],
-            mime=item["mime"],
-            type="primary",
-            use_container_width=True,
-            key=f"dl_res_{tool_key}_{item['id']}",
-        )
-
-
-def _save_and_track(tool_key: str, filename: str, data_bytes: bytes, mime: str, tool_label: str):
-    add_to_session_history(filename, data_bytes, mime, tool_label)
-    newest_id = st.session_state["session_history"][0]["id"]
-    st.session_state[f"last_result_id_{tool_key}"] = newest_id
-
-
 # ==============================================================================
 # 1. NỐI PDF (MERGE)
 # ==============================================================================
 def render_merge_view(is_mobile: bool = False):
+    nonce = get_tool_nonce("merge")
     uploaded_files = st.file_uploader(
         "Chọn từ 2 tệp PDF trở lên để nối",
         type=["pdf"],
         accept_multiple_files=True,
-        key="up_merge_files",
+        key=f"up_merge_files_{nonce}",
     )
 
     # Tùy chọn gộp thêm tệp PDF đang có trong lịch sử phiên
@@ -108,7 +53,7 @@ def render_merge_view(is_mobile: bool = False):
             "Hoặc chọn thêm tệp từ Lịch sử phiên (tùy chọn):",
             options=list(hist_map.keys()),
             format_func=lambda i: f"{hist_map[i]['filename']} ({hist_map[i]['size_kb']} KB)",
-            key="merge_hist_extra",
+            key=f"merge_hist_extra_{nonce}",
         )
 
     # Gom danh sách tệp đầu vào kèm khóa định danh duy nhất
@@ -126,7 +71,7 @@ def render_merge_view(is_mobile: bool = False):
             file_pool[uid] = {"name": item["filename"], "bytes": item["bytes"]}
 
     if not file_pool:
-        _render_last_result("merge")
+        render_last_result("merge", extra_reset_keys=["merge_file_order"])
         return
 
     # Đồng bộ thứ tự nối trong session_state
@@ -177,21 +122,21 @@ def render_merge_view(is_mobile: bool = False):
             try:
                 with st.spinner("Đang nối các tệp PDF..."):
                     merged_bytes = merge_pdfs([file_pool[uid]["bytes"] for uid in cur_order])
-                _save_and_track("merge", out_name or "merged.pdf", merged_bytes, "application/pdf", "Nối PDF")
+                save_and_track("merge", out_name or "merged.pdf", merged_bytes, "application/pdf", "Nối PDF")
                 st.rerun()
             except Exception as e:
                 st.error(f"Không thể nối tệp: {e}")
 
-    _render_last_result("merge")
+    render_last_result("merge", extra_reset_keys=["merge_file_order"])
 
 
 # ==============================================================================
 # 2. TÁCH PDF (SPLIT)
 # ==============================================================================
 def render_split_view(is_mobile: bool = False):
-    filename, pdf_bytes = _pick_single_pdf("split")
+    filename, pdf_bytes = pick_single_pdf("split")
     if not pdf_bytes:
-        _render_last_result("split")
+        render_last_result("split")
         return
 
     try:
@@ -229,25 +174,25 @@ def render_split_view(is_mobile: bool = False):
                     indices = parse_page_ranges(range_str, total_pages)
                     out_bytes = split_pdf_extract(pdf_bytes, indices)
                     out_name = f"{base_name}_split.pdf"
-                    _save_and_track("split", out_name, out_bytes, "application/pdf", "Tách PDF")
+                    save_and_track("split", out_name, out_bytes, "application/pdf", "Tách PDF")
                 else:
                     out_bytes = split_pdf_all_to_zip(pdf_bytes, base_name=base_name)
                     out_name = f"{base_name}_tat_ca_trang.zip"
-                    _save_and_track("split", out_name, out_bytes, "application/zip", "Tách PDF (ZIP)")
+                    save_and_track("split", out_name, out_bytes, "application/zip", "Tách PDF (ZIP)")
             st.rerun()
         except Exception as e:
             st.error(f"Lỗi khi tách PDF: {e}")
 
-    _render_last_result("split")
+    render_last_result("split")
 
 
 # ==============================================================================
 # 3. SẮP XẾP & XÓA TRANG (ORGANIZE)
 # ==============================================================================
 def render_organize_view(is_mobile: bool = False):
-    filename, pdf_bytes = _pick_single_pdf("organize")
+    filename, pdf_bytes = pick_single_pdf("organize")
     if not pdf_bytes:
-        _render_last_result("organize")
+        render_last_result("organize")
         return
 
     try:
@@ -314,7 +259,7 @@ def render_organize_view(is_mobile: bool = False):
                 final_indices = [pair[1] for pair in kept_pages]
                 with st.spinner("Đang tạo tệp PDF mới..."):
                     out_bytes = organize_pdf(pdf_bytes, final_indices)
-                _save_and_track("organize", f"{base_name}_organized.pdf", out_bytes, "application/pdf", "Sắp xếp PDF")
+                save_and_track("organize", f"{base_name}_organized.pdf", out_bytes, "application/pdf", "Sắp xếp PDF")
                 st.rerun()
             except Exception as e:
                 st.error(f"Lỗi: {e}")
@@ -330,21 +275,21 @@ def render_organize_view(is_mobile: bool = False):
                 final_indices = parse_page_ranges(seq_str, total_pages)
                 with st.spinner("Đang sắp xếp lại các trang..."):
                     out_bytes = organize_pdf(pdf_bytes, final_indices)
-                _save_and_track("organize", f"{base_name}_organized.pdf", out_bytes, "application/pdf", "Sắp xếp PDF")
+                save_and_track("organize", f"{base_name}_organized.pdf", out_bytes, "application/pdf", "Sắp xếp PDF")
                 st.rerun()
             except Exception as e:
                 st.error(f"Lỗi: {e}")
 
-    _render_last_result("organize")
+    render_last_result("organize")
 
 
 # ==============================================================================
 # 4. XOAY PDF (ROTATE)
 # ==============================================================================
 def render_rotate_view(is_mobile: bool = False):
-    filename, pdf_bytes = _pick_single_pdf("rotate")
+    filename, pdf_bytes = pick_single_pdf("rotate")
     if not pdf_bytes:
-        _render_last_result("rotate")
+        render_last_result("rotate")
         return
 
     try:
@@ -408,9 +353,9 @@ def render_rotate_view(is_mobile: bool = False):
 
             with st.spinner("Đang xoay các trang PDF..."):
                 out_bytes = rotate_pdf(pdf_bytes, rot_map)
-            _save_and_track("rotate", f"{base_name}_rotated.pdf", out_bytes, "application/pdf", f"Xoay PDF ({angle}°)")
+            save_and_track("rotate", f"{base_name}_rotated.pdf", out_bytes, "application/pdf", f"Xoay PDF ({angle}°)")
             st.rerun()
         except Exception as e:
             st.error(f"Lỗi khi xoay PDF: {e}")
 
-    _render_last_result("rotate")
+    render_last_result("rotate")
